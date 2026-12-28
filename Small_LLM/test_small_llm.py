@@ -13,7 +13,7 @@ import torch
 from download_data import download_fineweb_edu
 from generate import generate
 from model import GPTConfig, SmallGPT
-from train import train
+from train import encode_jsonl, train, train_tokenizer
 
 
 class SmallGPTTests(unittest.TestCase):
@@ -72,6 +72,71 @@ class SmallGPTTests(unittest.TestCase):
         self.assertEqual(tuple(logits.shape), (2, 8, 300))
         self.assertIsNotNone(loss)
         self.assertTrue(torch.isfinite(loss).item())
+
+    def test_tokenization_resumes_from_last_complete_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source_path = root / "train.jsonl"
+            tokenizer_path = root / "tokenizer.json"
+            partial_token_path = root / "partial.bin"
+            complete_token_path = root / "complete.bin"
+            text = "A small model learns by predicting the next token."
+            with source_path.open("w", encoding="utf-8") as source:
+                for index in range(5):
+                    source.write(json.dumps({"text": f"{text} Example {index}."}) + "\n")
+
+            tokenizer = train_tokenizer(
+                source_path,
+                tokenizer_path,
+                requested_vocab_size=512,
+                max_training_mib=1,
+            )
+            encode_batch = tokenizer.encode_batch
+            batch_calls = 0
+
+            def interrupt_after_first_batch(texts: list[str]) -> list[object]:
+                nonlocal batch_calls
+                batch_calls += 1
+                if batch_calls == 2:
+                    raise KeyboardInterrupt
+                return encode_batch(texts)
+
+            with patch.object(tokenizer, "encode_batch", side_effect=interrupt_after_first_batch):
+                with self.assertRaises(KeyboardInterrupt):
+                    encode_jsonl(
+                        source_path,
+                        partial_token_path,
+                        tokenizer,
+                        max_tokens=0,
+                        batch_size=1,
+                    )
+
+            self.assertTrue(
+                partial_token_path.with_name("partial.bin.partial").exists()
+            )
+            self.assertTrue(
+                partial_token_path.with_name("partial.bin.progress.json").exists()
+            )
+            resumed_tokens = encode_jsonl(
+                source_path,
+                partial_token_path,
+                tokenizer,
+                max_tokens=0,
+                batch_size=1,
+            )
+            complete_tokens = encode_jsonl(
+                source_path,
+                complete_token_path,
+                tokenizer,
+                max_tokens=0,
+                batch_size=2,
+            )
+
+            self.assertEqual(resumed_tokens, complete_tokens)
+            self.assertEqual(partial_token_path.read_bytes(), complete_token_path.read_bytes())
+            self.assertFalse(
+                partial_token_path.with_name("partial.bin.progress.json").exists()
+            )
 
     def test_train_resume_and_generate_with_local_text(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

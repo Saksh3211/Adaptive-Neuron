@@ -11,8 +11,8 @@ Choose a GPU runtime in **Runtime > Change runtime type**. A Colab T4 is a
 reasonable starting point; CPU training is supported but much slower.
 
 ```python
-!git clone https://github.com/Saksh3211/Adaptive-neuron.git
-%cd /content/Adaptive-neuron/Small_LLM
+!git clone https://github.com/Saksh3211/Adaptive-Neuron.git
+%cd /content/Adaptive-Neuron/Small_LLM
 !pip install -r requirements.txt
 ```
 
@@ -38,9 +38,20 @@ Train with the default 2 GiB of UTF-8 text and 5,000 optimization steps:
 The first run streams FineWeb-Edu's `sample-10BT` configuration and writes
 training and validation JSONL files to `--data-dir`. “2 GiB” is the approximate
 sum of the text fields, not a cap on network traffic: the dataset client may
-download larger parquet shards. Tokenized files go in a run-specific
-subdirectory of `--cache-dir`; they can be recreated from the saved JSONL
-files if the Colab runtime resets.
+download larger parquet shards. Tokenized files go in a dataset- and
+tokenizer-specific subdirectory of `--cache-dir`, shared by runs with the same
+dataset path and tokenizer settings. Tokenization uses batches and prints
+progress as it works.
+After an interruption, rerun the same command with the same `--data-dir` and
+`--cache-dir` to continue from the last saved batch instead of starting over.
+The `/content` cache survives a stopped cell while the runtime remains alive;
+it is cleared if the Colab runtime is reset. Set `--cache-dir` to a Drive path
+if you need the tokenization cache to survive a runtime reset, noting that Drive
+I/O can be slower.
+
+Run the command in a Colab code cell. To stop it, use the cell's stop button;
+after it stops, rerun that same cell to resume preprocessing. Avoid typing
+navigation keys into a running shell.
 
 The default model uses six Transformer blocks, width 384, six attention heads,
 and a byte-level BPE tokenizer. The default 5,000 steps process about 41 million

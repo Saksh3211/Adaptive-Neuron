@@ -1,4 +1,5 @@
 import argparse
+import json
 from pathlib import Path
 
 import torch
@@ -35,7 +36,14 @@ def generate(
         weights_only=False,
     )
     run_dir = checkpoint_path.resolve().parent
-    tokenizer = Tokenizer.from_file(str(run_dir / "tokenizer.json"))
+    config_path = run_dir / "config.json"
+    if not config_path.exists():
+        raise FileNotFoundError(f"Run configuration not found: {config_path}")
+    run_config = json.loads(config_path.read_text(encoding="utf-8"))
+    tokenizer_path = Path(run_config["tokenizer_path"])
+    if not tokenizer_path.exists():
+        raise FileNotFoundError(f"Tokenizer not found: {tokenizer_path}")
+    tokenizer = Tokenizer.from_file(str(tokenizer_path))
     model = SmallGPT(GPTConfig(**checkpoint["model_config"])).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
