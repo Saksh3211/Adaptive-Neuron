@@ -1,0 +1,10 @@
+{
+  "test_cross_entropy": 0.7005161345005035,
+  "test_accuracy": 0.8125,
+  "training_compute_seconds": 7.1410497996839695,
+  "epochs_completed": 80,
+  "best_epoch": 80,
+  "final_train_cross_entropy": 0.292967992524306,
+  "final_validation_cross_entropy": 0.8123629987239838,
+  "model_state": "model_state.pt"
+}

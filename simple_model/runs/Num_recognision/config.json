@@ -1,0 +1,22 @@
+{
+  "task": "8x8 handwritten digit classification",
+  "dataset": "scikit-learn load_digits (1797 examples, 10 classes)",
+  "architecture": "10 independent AdaptiveLogicalNeuron class logits",
+  "input_features": 64,
+  "pixel_scaling": "pixel values divided by 16 into [0, 1]",
+  "seed": 7,
+  "epochs": 30,
+  "batch_size": 128,
+  "optimizer": "Adam",
+  "learning_rate": 0.003,
+  "device": "cpu",
+  "train_examples": 1221,
+  "validation_examples": 216,
+  "test_examples": 360,
+  "parameter_count": 44220,
+  "python_version": "3.14.3",
+  "pytorch_version": "2.10.0+cpu",
+  "scikit_learn_version": "1.8.0",
+  "matplotlib_version": "3.10.8",
+  "logical_cpu_count": 4
+}

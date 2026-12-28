@@ -1,0 +1,157 @@
+import argparse
+import json
+import sys
+import tempfile
+import types
+import unittest
+from collections.abc import Iterator
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+
+from download_data import download_fineweb_edu
+from generate import generate
+from model import GPTConfig, SmallGPT
+from train import train
+
+
+class SmallGPTTests(unittest.TestCase):
+    def test_downloader_writes_train_validation_and_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_dir = Path(temporary_directory)
+            records = [
+                {"id": str(index), "url": f"https://example.test/{index}", "text": "x" * 600}
+                for index in range(3)
+            ]
+
+            def fake_load_dataset(
+                dataset_id: str,
+                name: str,
+                split: str,
+                streaming: bool,
+            ) -> Iterator[dict[str, str]]:
+                self.assertEqual(dataset_id, "HuggingFaceFW/fineweb-edu")
+                self.assertEqual(name, "sample-10BT")
+                self.assertEqual(split, "train")
+                self.assertTrue(streaming)
+                return iter(records)
+
+            dataset_module = types.ModuleType("datasets")
+            setattr(
+                dataset_module,
+                "load_dataset",
+                fake_load_dataset,
+            )
+
+            with patch.dict(sys.modules, {"datasets": dataset_module}):
+                manifest = download_fineweb_edu(
+                    output_dir,
+                    target_text_gib=0.000001,
+                )
+
+            self.assertEqual(manifest["documents_collected"], 2)
+            self.assertTrue((output_dir / "train.jsonl").exists())
+            self.assertTrue((output_dir / "validation.jsonl").exists())
+            self.assertTrue((output_dir / "manifest.json").exists())
+
+    def test_forward_returns_next_token_loss(self) -> None:
+        model = SmallGPT(
+            GPTConfig(
+                vocab_size=300,
+                block_size=8,
+                n_layer=1,
+                n_head=2,
+                n_embd=16,
+                dropout=0.0,
+            )
+        )
+        token_ids = torch.randint(0, 300, (2, 8))
+        logits, loss = model(token_ids, token_ids)
+
+        self.assertEqual(tuple(logits.shape), (2, 8, 300))
+        self.assertIsNotNone(loss)
+        self.assertTrue(torch.isfinite(loss).item())
+
+    def test_train_resume_and_generate_with_local_text(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            sample_text = (
+                "Small language models learn patterns from text. "
+                "They predict the next token and can generate new sentences. "
+            ) * 12
+            for split in ("train", "validation"):
+                with (data_dir / f"{split}.jsonl").open(
+                    "w",
+                    encoding="utf-8",
+                ) as data_file:
+                    for index in range(4):
+                        data_file.write(
+                            json.dumps({"text": f"{sample_text} Sample {index}."})
+                            + "\n"
+                        )
+
+            settings = {
+                "target_text_gib": None,
+                "vocab_size": 512,
+                "block_size": 32,
+                "n_layer": 1,
+                "n_head": 2,
+                "n_embd": 32,
+                "dropout": 0.0,
+                "batch_size": 2,
+                "learning_rate": 0.001,
+                "min_learning_rate": 0.0001,
+                "weight_decay": 0.0,
+                "warmup_steps": 1,
+                "max_steps": 1,
+                "eval_interval": 1,
+                "eval_batches": 1,
+                "checkpoint_interval": 1,
+                "tokenizer_training_mib": 1,
+                "max_train_tokens": 0,
+                "seed": 42,
+            }
+            args = argparse.Namespace(
+                data_dir=data_dir,
+                cache_dir=root / "cache",
+                output_dir=root / "runs",
+                resume=None,
+                device="cpu",
+                **settings,
+            )
+            run_dir = train(args)
+
+            resume_args = argparse.Namespace(
+                data_dir=None,
+                cache_dir=None,
+                output_dir=None,
+                resume=run_dir / "last.pt",
+                device="cpu",
+                max_steps=2,
+                **{key: None for key in settings if key != "max_steps"},
+            )
+            resumed_run_dir = train(resume_args)
+            generated = generate(
+                resumed_run_dir / "best.pt",
+                prompt="Small models",
+                max_new_tokens=2,
+                temperature=0.8,
+                top_k=8,
+                device_choice="cpu",
+            )
+
+            self.assertEqual(resumed_run_dir, run_dir)
+            self.assertTrue(generated.startswith("Small models"))
+            with (run_dir / "metrics.csv").open(
+                newline="",
+                encoding="utf-8",
+            ) as metrics_file:
+                metric_rows = list(metrics_file)
+            self.assertEqual(len(metric_rows), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

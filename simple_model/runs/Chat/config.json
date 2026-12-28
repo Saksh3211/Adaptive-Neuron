@@ -1,0 +1,43 @@
+{
+  "task": "tiny chat intent classification with canned replies",
+  "dataset_name": "tiny_chat_intents",
+  "dataset_path": "../../text_dataset.json",
+  "intent_names": [
+    "goodbye",
+    "greeting",
+    "thanks",
+    "wellbeing"
+  ],
+  "examples_per_intent": {
+    "goodbye": 20,
+    "greeting": 20,
+    "thanks": 20,
+    "wellbeing": 20
+  },
+  "split_sizes": {
+    "train": 48,
+    "validation": 16,
+    "test": 16
+  },
+  "training_phrase_anchors": [
+    "hi",
+    "how are you"
+  ],
+  "architecture": "one AdaptiveLogicalNeuron logit per intent",
+  "text_features": "binary word counts; vocabulary learned from training utterances",
+  "vocabulary_size": 60,
+  "parameter_count": 15624,
+  "epochs": 80,
+  "batch_size": 8,
+  "optimizer": "Adam",
+  "learning_rate": 0.003,
+  "weight_decay": 0.01,
+  "early_stopping_patience": 15,
+  "seed": 7,
+  "device": "cpu",
+  "python_version": "3.14.3",
+  "pytorch_version": "2.10.0+cpu",
+  "scikit_learn_version": "1.8.0",
+  "matplotlib_version": "3.10.8",
+  "limitation": "This is a tiny intent classifier with preset replies, not a generative language model or general language understanding system."
+}

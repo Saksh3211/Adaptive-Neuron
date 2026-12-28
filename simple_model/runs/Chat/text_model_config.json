@@ -1,0 +1,106 @@
+{
+  "vocabulary": {
+    "see": 43,
+    "ya": 55,
+    "bye": 6,
+    "how": 29,
+    "has": 22,
+    "your": 59,
+    "day": 8,
+    "been": 5,
+    "hello": 24,
+    "friend": 15,
+    "talk": 45,
+    "later": 34,
+    "thank": 46,
+    "you": 58,
+    "for": 14,
+    "helping": 26,
+    "have": 23,
+    "a": 0,
+    "nice": 39,
+    "yo": 56,
+    "hey": 27,
+    "there": 49,
+    "yoo": 57,
+    "thanks": 47,
+    "is": 32,
+    "everything": 11,
+    "okay": 41,
+    "i": 31,
+    "will": 54,
+    "go": 16,
+    "now": 40,
+    "greetings": 21,
+    "thx": 51,
+    "doing": 10,
+    "today": 53,
+    "good": 18,
+    "to": 52,
+    "are": 4,
+    "things": 50,
+    "alright": 1,
+    "many": 36,
+    "am": 2,
+    "grateful": 20,
+    "that": 48,
+    "so": 44,
+    "much": 38,
+    "morning": 37,
+    "appreciate": 3,
+    "it": 33,
+    "help": 25,
+    "do": 9,
+    "feel": 12,
+    "hi": 28,
+    "going": 17,
+    "feeling": 13,
+    "cheers": 7,
+    "goodbye": 19,
+    "really": 42,
+    "leaving": 35,
+    "howdy": 30
+  },
+  "class_names": [
+    "goodbye",
+    "greeting",
+    "thanks",
+    "wellbeing"
+  ],
+  "responses": {
+    "greeting": [
+      "Hi!",
+      "Hey!",
+      "Hello!",
+      "Yo!"
+    ],
+    "wellbeing": [
+      "I'm fine, thanks!",
+      "I'm doing well!",
+      "Doing good, thanks for asking!",
+      "I'm fine. How are you?"
+    ],
+    "thanks": [
+      "You're welcome!",
+      "No problem!",
+      "Happy to help!",
+      "Anytime!"
+    ],
+    "goodbye": [
+      "Bye!",
+      "See you later!",
+      "Take care!",
+      "Talk to you soon!"
+    ]
+  },
+  "fallback_reply": "I'm a tiny demo model, so I only know a few simple chat phrases.",
+  "vectorizer": {
+    "binary": true,
+    "lowercase": true,
+    "ngram_range": [
+      1,
+      1
+    ],
+    "token_pattern": "(?u)\\b\\w+\\b"
+  }
+}

@@ -1,0 +1,108 @@
+# Small LLM (Google Colab)
+
+This project trains a small decoder-only Transformer from randomly initialized
+weights. It learns next-token prediction from text; it is not pretrained,
+instruction-tuned, or guaranteed to answer questions like a chat assistant.
+The default model is about 14 million parameters, with a 512-token context.
+
+## Run in Google Colab
+
+Choose a GPU runtime in **Runtime > Change runtime type**. A Colab T4 is a
+reasonable starting point; CPU training is supported but much slower.
+
+```python
+!git clone https://github.com/Saksh3211/Adaptive-neuron.git
+%cd /content/Adaptive-neuron/Small_LLM
+!pip install -r requirements.txt
+```
+
+Mount Google Drive so the downloaded corpus and checkpoints survive a runtime
+reset:
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+```
+
+Train with the default 2 GiB of UTF-8 text and 5,000 optimization steps:
+
+```python
+!python train.py \
+  --data-dir /content/drive/MyDrive/small_llm/data \
+  --cache-dir /content/small_llm_cache \
+  --output-dir /content/drive/MyDrive/small_llm/runs \
+  --target-text-gib 2 \
+  --max-steps 5000
+```
+
+The first run streams FineWeb-Edu's `sample-10BT` configuration and writes
+training and validation JSONL files to `--data-dir`. “2 GiB” is the approximate
+sum of the text fields, not a cap on network traffic: the dataset client may
+download larger parquet shards. Tokenized files go in a run-specific
+subdirectory of `--cache-dir`; they can be recreated from the saved JSONL
+files if the Colab runtime resets.
+
+The default model uses six Transformer blocks, width 384, six attention heads,
+and a byte-level BPE tokenizer. The default 5,000 steps process about 41 million
+training token positions (16 sequences × 512 tokens per step); this is a small
+starter run, not a claim that every downloaded token has been trained on.
+Increase `--max-steps` if you want a longer run. Training prints train and
+validation cross-entropy periodically and appends them to `metrics.csv`.
+
+## Resume training
+
+Checkpoints are saved every 250 steps. After mounting the same Drive, resume
+from the run's `last.pt` checkpoint and raise the total step count:
+
+```python
+!python train.py \
+  --resume /content/drive/MyDrive/small_llm/runs/run_YYYYMMDD_HHMMSS/last.pt \
+  --max-steps 10000
+```
+
+The saved run configuration fixes the model and training settings when
+resuming; only `--max-steps` may be changed. Keep the corpus directory from
+the saved configuration available.
+
+## Generate text
+
+Use the `best.pt` checkpoint path printed by training:
+
+```python
+!python generate.py \
+  --checkpoint /content/drive/MyDrive/small_llm/runs/run_YYYYMMDD_HHMMSS/best.pt \
+  --prompt "The future of artificial intelligence" \
+  --max-new-tokens 160
+```
+
+Generation supports `--temperature`, `--top-k`, and `--device auto|cuda|cpu`.
+The model may produce repetitive, incoherent, or factually incorrect output,
+especially after a short training run.
+
+## Data and files
+
+The downloader uses the Hugging Face dataset
+[`HuggingFaceFW/fineweb-edu`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu),
+configuration `sample-10BT`. The dataset card reports ODC-BY metadata. The
+underlying pages come from web crawls and may have their own rights and terms;
+review the dataset card and applicable terms before training or sharing
+artifacts. The scripts record the dataset source and license metadata in
+`manifest.json`.
+
+Downloaded data, tokenized files, and checkpoints are ignored by Git. Do not
+commit the corpus or model checkpoints to the repository.
+
+### Local smoke run
+
+Create a `data/fineweb_edu/train.jsonl` and `validation.jsonl` containing
+newline-delimited JSON objects with a `text` field, then use a short run:
+
+```powershell
+python train.py --data-dir data/fineweb_edu --output-dir checkpoints `
+  --vocab-size 512 --block-size 64 --n-layer 2 --n-head 4 --n-embd 128 `
+  --batch-size 2 --warmup-steps 2 --max-steps 4 `
+  --eval-interval 2 --eval-batches 1 --checkpoint-interval 2
+```
+
+The smoke dataset must contain enough text to produce at least 66 tokens in
+each split for that block size.

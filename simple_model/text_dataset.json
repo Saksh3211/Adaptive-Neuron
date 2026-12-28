@@ -1,0 +1,131 @@
+{
+  "name": "tiny_chat_intents",
+  "description": "A tiny hand-written dataset for greeting, wellbeing, thanks, and goodbye intent classification.",
+  "fallback_reply": "I'm a tiny demo model, so I only know a few simple chat phrases.",
+  "intents": [
+    {
+      "name": "greeting",
+      "examples": [
+        "hi",
+        "hello",
+        "hey",
+        "yo",
+        "yoo",
+        "hi there",
+        "hello there",
+        "hey there",
+        "good morning",
+        "good afternoon",
+        "good evening",
+        "howdy",
+        "hiya",
+        "hey friend",
+        "hello friend",
+        "good to see you",
+        "nice to see you",
+        "hello again",
+        "yo there",
+        "greetings"
+      ],
+      "responses": [
+        "Hi!",
+        "Hey!",
+        "Hello!",
+        "Yo!"
+      ]
+    },
+    {
+      "name": "wellbeing",
+      "examples": [
+        "how are you",
+        "how are you doing",
+        "how are you today",
+        "how is it going",
+        "how's it going",
+        "are you doing okay",
+        "are you okay",
+        "how do you feel",
+        "how have you been",
+        "you doing alright",
+        "how is your day",
+        "how are things",
+        "how are things going",
+        "how are you feeling",
+        "is everything okay",
+        "how is everything",
+        "are things alright",
+        "how has your day been",
+        "how are you feeling today",
+        "you doing okay today"
+      ],
+      "responses": [
+        "I'm fine, thanks!",
+        "I'm doing well!",
+        "Doing good, thanks for asking!",
+        "I'm fine. How are you?"
+      ]
+    },
+    {
+      "name": "thanks",
+      "examples": [
+        "thanks",
+        "thank you",
+        "thanks a lot",
+        "thank you so much",
+        "many thanks",
+        "I appreciate it",
+        "much appreciated",
+        "that was helpful",
+        "cheers",
+        "thx",
+        "thanks for helping",
+        "I am grateful",
+        "thanks a bunch",
+        "I appreciate your help",
+        "that helps a lot",
+        "thanks for that",
+        "you helped me a lot",
+        "I really appreciate it",
+        "many many thanks",
+        "thank you for helping"
+      ],
+      "responses": [
+        "You're welcome!",
+        "No problem!",
+        "Happy to help!",
+        "Anytime!"
+      ]
+    },
+    {
+      "name": "goodbye",
+      "examples": [
+        "bye",
+        "goodbye",
+        "see you",
+        "see you later",
+        "talk to you later",
+        "good night",
+        "take care",
+        "catch you later",
+        "I have to go",
+        "see ya",
+        "bye for now",
+        "have a good day",
+        "I am leaving now",
+        "gotta go",
+        "until next time",
+        "talk later",
+        "see you soon",
+        "I will go now",
+        "bye bye",
+        "have a nice day"
+      ],
+      "responses": [
+        "Bye!",
+        "See you later!",
+        "Take care!",
+        "Talk to you soon!"
+      ]
+    }
+  ]
+}
