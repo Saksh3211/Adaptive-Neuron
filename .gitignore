@@ -1,0 +1,7 @@
+data/
+checkpoints/
+tokenized-cache/
+__pycache__/
+*.pyc
+*.bin
+paper_draft.md
