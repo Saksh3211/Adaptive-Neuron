@@ -639,7 +639,9 @@ def train(args: argparse.Namespace) -> Path:
         validation_rng.bit_generator.state = checkpoint["validation_rng_state"]
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
         if device.type == "cuda" and checkpoint.get("cuda_rng_state_all"):
-            torch.cuda.set_rng_state_all(checkpoint["cuda_rng_state_all"])
+            torch.cuda.set_rng_state_all(
+                [state.cpu() for state in checkpoint["cuda_rng_state_all"]]
+            )
         random.setstate(checkpoint["python_rng_state"])
         print(f"Resuming at step {start_step}.", flush=True)
 
