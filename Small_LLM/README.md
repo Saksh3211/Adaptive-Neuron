@@ -63,17 +63,24 @@ validation cross-entropy periodically and appends them to `metrics.csv`.
 ## Resume training
 
 Checkpoints are saved every 250 steps. After mounting the same Drive, resume
-from the run's `last.pt` checkpoint and raise the total step count:
+from the run's `last.pt` checkpoint. To continue an existing run without
+changing its learning-rate schedule, keep its configured total step count. To
+start a new 20,000-step cosine-decay phase after a 20,000-step run:
 
 ```python
 !python train.py \
-  --resume /content/drive/MyDrive/small_llm/runs/run_YYYYMMDD_HHMMSS/last.pt \
-  --max-steps 10000
+  --resume /content/Adaptive-Neuron/Small_LLM/checkpoints/run_YYYYMMDD_HHMMSS/last.pt \
+  --max-steps 40000 \
+  --continuation-steps 20000 \
+  --continuation-min-learning-rate 1e-5
 ```
 
-The saved run configuration fixes the model and training settings when
-resuming; only `--max-steps` may be changed. Keep the corpus directory from
-the saved configuration available.
+The continuation starts at the learning rate the original schedule reached at
+the checkpoint (3e-5 at step 20,000 with the defaults), then smoothly cosine
+decays to 1e-5 at step 40,000. Its schedule is saved in `config.json`. If
+interrupted during this phase, resume from `last.pt` with `--max-steps 40000`;
+the saved continuation schedule is reused. Keep the corpus directory and
+tokenized cache from the saved configuration available.
 
 ## Generate text
 

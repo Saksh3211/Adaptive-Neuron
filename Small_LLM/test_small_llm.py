@@ -6,14 +6,21 @@ import types
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import torch
 
+import train as train_module
 from download_data import download_fineweb_edu
 from generate import generate
 from model import GPTConfig, SmallGPT
-from train import encode_jsonl, train, train_tokenizer
+from train import (
+    continuation_lr_at,
+    encode_jsonl,
+    train,
+    train_tokenizer,
+)
 
 
 class SmallGPTTests(unittest.TestCase):
@@ -72,6 +79,27 @@ class SmallGPTTests(unittest.TestCase):
         self.assertEqual(tuple(logits.shape), (2, 8, 300))
         self.assertIsNotNone(loss)
         self.assertTrue(torch.isfinite(loss).item())
+
+    def test_continuation_lr_schedule(self) -> None:
+        schedule = {
+            "start_step": 20_000,
+            "end_step": 40_000,
+            "start_learning_rate": 3e-5,
+            "end_learning_rate": 1e-5,
+        }
+
+        self.assertAlmostEqual(
+            continuation_lr_at(20_000, schedule),
+            3e-5,
+        )
+        self.assertAlmostEqual(
+            continuation_lr_at(30_000, schedule),
+            2e-5,
+        )
+        self.assertAlmostEqual(
+            continuation_lr_at(40_000, schedule),
+            1e-5,
+        )
 
     def test_tokenization_resumes_from_last_complete_batch(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -195,10 +223,45 @@ class SmallGPTTests(unittest.TestCase):
                 output_dir=None,
                 resume=run_dir / "last.pt",
                 device="cpu",
-                max_steps=2,
+                max_steps=3,
+                continuation_steps=2,
+                continuation_min_learning_rate=0.00001,
                 **{key: None for key in settings if key != "max_steps"},
             )
-            resumed_run_dir = train(resume_args)
+
+            save_checkpoint = train_module.atomic_torch_save
+
+            def save_then_interrupt(
+                checkpoint: dict[str, Any],
+                checkpoint_path: Path,
+            ) -> None:
+                save_checkpoint(checkpoint, checkpoint_path)
+                if checkpoint_path.name == "last.pt" and checkpoint["step"] == 2:
+                    raise KeyboardInterrupt
+
+            with patch.object(
+                train_module,
+                "atomic_torch_save",
+                side_effect=save_then_interrupt,
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    train(resume_args)
+
+            resume_after_interrupt_args = argparse.Namespace(
+                data_dir=None,
+                cache_dir=None,
+                output_dir=None,
+                resume=run_dir / "last.pt",
+                device="cpu",
+                max_steps=3,
+                **{key: None for key in settings if key != "max_steps"},
+                continuation_steps=None,
+                continuation_min_learning_rate=None,
+            )
+            resumed_run_dir = train(resume_after_interrupt_args)
+            saved_config = json.loads(
+                (run_dir / "config.json").read_text(encoding="utf-8")
+            )
             generated = generate(
                 resumed_run_dir / "best.pt",
                 prompt="Small models",
@@ -209,13 +272,22 @@ class SmallGPTTests(unittest.TestCase):
             )
 
             self.assertEqual(resumed_run_dir, run_dir)
+            self.assertEqual(
+                saved_config["continuation_schedule"],
+                {
+                    "start_step": 1,
+                    "end_step": 3,
+                    "start_learning_rate": 0.001,
+                    "end_learning_rate": 0.00001,
+                },
+            )
             self.assertTrue(generated.startswith("Small models"))
             with (run_dir / "metrics.csv").open(
                 newline="",
                 encoding="utf-8",
             ) as metrics_file:
                 metric_rows = list(metrics_file)
-            self.assertEqual(len(metric_rows), 3)
+            self.assertEqual(len(metric_rows), 4)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,8 @@ DEFAULTS: dict[str, Any] = {
     "batch_size": 16,
     "learning_rate": 3e-4,
     "min_learning_rate": 3e-5,
+    "continuation_steps": 0,
+    "continuation_min_learning_rate": 1e-5,
     "weight_decay": 0.1,
     "warmup_steps": 200,
     "max_steps": 5000,
@@ -389,6 +391,27 @@ def learning_rate_at(step: int, settings: dict[str, Any]) -> float:
     )
 
 
+def continuation_lr_at(
+    step: int,
+    schedule: dict[str, int | float],
+) -> float:
+    start_step = int(schedule["start_step"])
+    end_step = int(schedule["end_step"])
+    start_learning_rate = float(schedule["start_learning_rate"])
+    end_learning_rate = float(schedule["end_learning_rate"])
+    if end_step <= start_step:
+        raise ValueError("Continuation schedule must have a positive duration.")
+    if not 0 < end_learning_rate < start_learning_rate:
+        raise ValueError(
+            "Continuation end learning rate must be positive and below its start rate."
+        )
+    progress = min(1.0, max(0.0, (step - start_step) / (end_step - start_step)))
+    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+    return end_learning_rate + cosine * (
+        start_learning_rate - end_learning_rate
+    )
+
+
 def atomic_torch_save(value: Any, path: Path) -> None:
     temporary_path = path.with_name(path.name + ".tmp")
     torch.save(value, temporary_path)
@@ -432,7 +455,6 @@ def _ensure_data(data_dir: Path, target_text_gib: float) -> None:
 def _new_run_config(
     data_dir: Path,
     cache_dir: Path,
-    run_dir: Path,
     args: argparse.Namespace,
 ) -> dict[str, Any]:
     settings = DEFAULTS.copy()
@@ -449,6 +471,12 @@ def _new_run_config(
         raise ValueError("batch_size must be positive and max_train_tokens non-negative.")
     if settings["vocab_size"] < 260:
         raise ValueError("vocab_size must be at least 260 for the byte-level tokenizer.")
+    if settings["continuation_steps"] != 0:
+        raise ValueError(
+            "Continuation schedules can only be started when resuming a checkpoint."
+        )
+    if settings["continuation_min_learning_rate"] <= 0:
+        raise ValueError("continuation_min_learning_rate must be positive.")
 
     model_config = GPTConfig(
         vocab_size=settings["vocab_size"],
@@ -534,14 +562,21 @@ def _prepare_token_files(
 def _resume_config(
     checkpoint_path: Path,
     args: argparse.Namespace,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     config_path = checkpoint_path.parent / "config.json"
     if not config_path.exists():
         raise FileNotFoundError(f"Run configuration not found: {config_path}")
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    settings = config["training"]
+    settings = DEFAULTS.copy()
+    settings.update(config["training"])
+    original_settings = settings.copy()
+    overridable_settings = {
+        "max_steps",
+        "continuation_steps",
+        "continuation_min_learning_rate",
+    }
     for key, requested_value in _requested_settings(args).items():
-        if key != "max_steps" and requested_value != settings[key]:
+        if key not in overridable_settings and requested_value != settings[key]:
             raise ValueError(
                 f"Cannot change {key} while resuming; this run uses "
                 f"{settings[key]!r}."
@@ -550,14 +585,65 @@ def _resume_config(
         if args.max_steps < 1:
             raise ValueError("max_steps must be at least 1.")
         settings["max_steps"] = args.max_steps
-    return config, settings
+    if args.continuation_steps is not None:
+        if args.continuation_steps < 0:
+            raise ValueError("continuation_steps must be non-negative.")
+        settings["continuation_steps"] = args.continuation_steps
+    if args.continuation_min_learning_rate is not None:
+        if args.continuation_min_learning_rate <= 0:
+            raise ValueError("continuation_min_learning_rate must be positive.")
+        settings["continuation_min_learning_rate"] = (
+            args.continuation_min_learning_rate
+        )
+
+    continuation_schedule = config.get("continuation_schedule")
+    if continuation_schedule is not None:
+        if (
+            args.continuation_steps is not None
+            and args.continuation_steps
+            != continuation_schedule["end_step"]
+            - continuation_schedule["start_step"]
+        ):
+            raise ValueError(
+                "The saved continuation duration cannot be changed while resuming."
+            )
+        if (
+            args.continuation_min_learning_rate is not None
+            and args.continuation_min_learning_rate
+            != continuation_schedule["end_learning_rate"]
+        ):
+            raise ValueError(
+                "The saved continuation end rate cannot be changed while resuming."
+            )
+        if settings["max_steps"] != continuation_schedule["end_step"]:
+            raise ValueError(
+                "This continuation schedule ends at step "
+                f"{continuation_schedule['end_step']}; max_steps must match it."
+            )
+    elif settings["max_steps"] > original_settings["max_steps"]:
+        if settings["continuation_steps"] <= 0:
+            raise ValueError(
+                "Increasing max_steps requires --continuation-steps to preserve "
+                "a smooth learning-rate schedule."
+            )
+        if args.max_steps is None:
+            raise ValueError(
+                "--max-steps is required when starting a continuation schedule."
+            )
+    elif settings["continuation_steps"] > 0:
+        raise ValueError(
+            "A continuation schedule requires --max-steps to exceed the "
+            "checkpoint's original training target."
+        )
+    return config, settings, original_settings
 
 
 def train(args: argparse.Namespace) -> Path:
     resume_checkpoint = args.resume
+    original_settings: dict[str, Any] | None = None
     if resume_checkpoint is not None:
         resume_checkpoint = resume_checkpoint.resolve()
-        config, settings = _resume_config(resume_checkpoint, args)
+        config, settings, original_settings = _resume_config(resume_checkpoint, args)
         run_dir = resume_checkpoint.parent
         data_dir = Path(config["data_dir"])
         if not (data_dir / "train.jsonl").exists() or not (
@@ -591,7 +677,7 @@ def train(args: argparse.Namespace) -> Path:
             f"-sample{args.tokenizer_training_mib or DEFAULTS['tokenizer_training_mib']}MiB"
         )
         cache_dir = (cache_root / tokenizer_settings).resolve()
-        config = _new_run_config(data_dir, cache_dir, run_dir, args)
+        config = _new_run_config(data_dir, cache_dir, args)
         run_dir.mkdir(parents=True, exist_ok=False)
         settings = config["training"]
         device = _device_from_args(args.device)
@@ -628,6 +714,7 @@ def train(args: argparse.Namespace) -> Path:
     validation_rng = np.random.default_rng(settings["seed"] + 1)
     start_step = 0
     best_validation_loss = float("inf")
+    continuation_schedule = config.get("continuation_schedule")
 
     if checkpoint is not None:
         model.load_state_dict(checkpoint["model_state_dict"])
@@ -643,6 +730,28 @@ def train(args: argparse.Namespace) -> Path:
                 [state.cpu() for state in checkpoint["cuda_rng_state_all"]]
             )
         random.setstate(checkpoint["python_rng_state"])
+        if continuation_schedule is None and settings["continuation_steps"] > 0:
+            if settings["continuation_steps"] != settings["max_steps"] - start_step:
+                raise ValueError(
+                    "--continuation-steps must equal max_steps minus the "
+                    f"checkpoint step ({settings['max_steps'] - start_step})."
+                )
+            if original_settings is None:
+                raise RuntimeError("Original learning-rate settings were not loaded.")
+            start_learning_rate = learning_rate_at(start_step, original_settings)
+            end_learning_rate = settings["continuation_min_learning_rate"]
+            if end_learning_rate >= start_learning_rate:
+                raise ValueError(
+                    "Continuation end learning rate must be below the checkpoint's "
+                    f"current rate ({start_learning_rate:g})."
+                )
+            continuation_schedule = {
+                "start_step": start_step,
+                "end_step": settings["max_steps"],
+                "start_learning_rate": start_learning_rate,
+                "end_learning_rate": end_learning_rate,
+            }
+            config["continuation_schedule"] = continuation_schedule
         print(f"Resuming at step {start_step}.", flush=True)
 
     config["training"] = settings
@@ -658,7 +767,13 @@ def train(args: argparse.Namespace) -> Path:
         start_time = time.perf_counter()
         model.train()
         for step in range(start_step + 1, settings["max_steps"] + 1):
-            learning_rate = learning_rate_at(step, settings)
+            if continuation_schedule is None:
+                learning_rate = learning_rate_at(step, settings)
+            else:
+                learning_rate = continuation_lr_at(
+                    step,
+                    continuation_schedule,
+                )
             for parameter_group in optimizer.param_groups:
                 parameter_group["lr"] = learning_rate
             inputs, targets = get_batch(
