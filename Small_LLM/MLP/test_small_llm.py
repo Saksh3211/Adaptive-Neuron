@@ -11,11 +11,12 @@ from unittest.mock import patch
 
 import torch
 
-import train as train_module
-from download_data import download_fineweb_edu
-from generate import generate
-from model import GPTConfig, SmallGPT
-from train import (
+import MLP.train as train_module
+from Adaptive.model import AdaptiveGPT
+from data import download_fineweb_edu
+from MLP.generate import generate
+from MLP.model import GPTConfig, SmallGPT
+from MLP.train import (
     continuation_lr_at,
     encode_jsonl,
     train,
@@ -262,6 +263,12 @@ class SmallGPTTests(unittest.TestCase):
             saved_config = json.loads(
                 (run_dir / "config.json").read_text(encoding="utf-8")
             )
+            tokenizer_path = Path(saved_config["tokenizer_path"])
+            saved_config["tokenizer_path"] = str(run_dir / "missing-tokenizer.json")
+            (run_dir / "config.json").write_text(
+                json.dumps(saved_config),
+                encoding="utf-8",
+            )
             generated = generate(
                 resumed_run_dir / "best.pt",
                 prompt="Small models",
@@ -269,6 +276,7 @@ class SmallGPTTests(unittest.TestCase):
                 temperature=0.8,
                 top_k=8,
                 device_choice="cpu",
+                tokenizer_override=tokenizer_path,
             )
 
             self.assertEqual(resumed_run_dir, run_dir)

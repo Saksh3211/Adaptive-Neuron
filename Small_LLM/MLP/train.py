@@ -14,8 +14,9 @@ import numpy as np
 import torch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
 
-from download_data import download_fineweb_edu
-from model import GPTConfig, SmallGPT
+from Adaptive.model import AdaptiveGPT
+from data import download_fineweb_edu
+from MLP.model import GPTConfig, SmallGPT
 
 
 SPECIAL_TOKENS = {
@@ -25,6 +26,8 @@ SPECIAL_TOKENS = {
     "unk": "<|unk|>",
 }
 DEFAULTS: dict[str, Any] = {
+    "architecture": "mlp",
+    "adaptive_input_dim": 24,
     "target_text_gib": 2.0,
     "vocab_size": 8192,
     "block_size": 512,
@@ -471,6 +474,10 @@ def _new_run_config(
         raise ValueError("batch_size must be positive and max_train_tokens non-negative.")
     if settings["vocab_size"] < 260:
         raise ValueError("vocab_size must be at least 260 for the byte-level tokenizer.")
+    if settings["architecture"] not in {"mlp", "adaptive"}:
+        raise ValueError("architecture must be 'mlp' or 'adaptive'.")
+    if not 1 <= settings["adaptive_input_dim"] <= settings["n_embd"]:
+        raise ValueError("adaptive_input_dim must be between 1 and n_embd.")
     if settings["continuation_steps"] != 0:
         raise ValueError(
             "Continuation schedules can only be started when resuming a checkpoint."
@@ -685,9 +692,16 @@ def train(args: argparse.Namespace) -> Path:
 
     _prepare_token_files(config, resume_checkpoint is not None)
     model_config = GPTConfig(**config["model"])
-    model = SmallGPT(model_config).to(device)
+    if settings["architecture"] == "adaptive":
+        model = AdaptiveGPT(
+            model_config,
+            adaptive_input_dim=settings["adaptive_input_dim"],
+        ).to(device)
+    else:
+        model = SmallGPT(model_config).to(device)
     print(
         f"Model: {model.parameter_count():,} parameters | device: {device} | "
+        f"architecture: {settings['architecture']} | "
         f"train data: {config['data_dir']}",
         flush=True,
     )

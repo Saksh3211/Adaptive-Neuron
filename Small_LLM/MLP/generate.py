@@ -5,7 +5,8 @@ from pathlib import Path
 import torch
 from tokenizers import Tokenizer
 
-from model import GPTConfig, SmallGPT
+from Adaptive.model import AdaptiveGPT
+from MLP.model import GPTConfig, SmallGPT
 
 
 def generate(
@@ -15,6 +16,7 @@ def generate(
     temperature: float,
     top_k: int | None,
     device_choice: str,
+    tokenizer_override: Path | None = None,
 ) -> str:
     if max_new_tokens < 0:
         raise ValueError("max_new_tokens must be non-negative.")
@@ -40,11 +42,20 @@ def generate(
     if not config_path.exists():
         raise FileNotFoundError(f"Run configuration not found: {config_path}")
     run_config = json.loads(config_path.read_text(encoding="utf-8"))
-    tokenizer_path = Path(run_config["tokenizer_path"])
+    tokenizer_path = tokenizer_override or Path(run_config["tokenizer_path"])
     if not tokenizer_path.exists():
         raise FileNotFoundError(f"Tokenizer not found: {tokenizer_path}")
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
-    model = SmallGPT(GPTConfig(**checkpoint["model_config"])).to(device)
+    architecture = run_config["training"].get("architecture", "mlp")
+    if architecture == "adaptive":
+        model = AdaptiveGPT(
+            GPTConfig(**checkpoint["model_config"]),
+            adaptive_input_dim=run_config["training"]["adaptive_input_dim"],
+        ).to(device)
+    elif architecture == "mlp":
+        model = SmallGPT(GPTConfig(**checkpoint["model_config"])).to(device)
+    else:
+        raise ValueError(f"Unsupported saved architecture: {architecture}")
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
 
@@ -80,6 +91,7 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=160)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=50)
+    parser.add_argument("--tokenizer", type=Path)
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     args = parser.parse_args()
     print(
@@ -90,6 +102,7 @@ def main() -> None:
             args.temperature,
             args.top_k,
             args.device,
+            args.tokenizer,
         )
     )
 
